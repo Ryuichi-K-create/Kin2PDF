@@ -59,7 +59,7 @@ class Kindle2PDF:
     
     def signal_handler(self, sig, frame):
         """Ctrl+C割り込み時の処理"""
-        print("\n\n中断シグナルを受信しました。安全に終了します...")
+        print("\n\n中断シグナルを受信しました...")
         self.interrupted = True
     
     def find_kindle_window(self):
@@ -134,6 +134,32 @@ class Kindle2PDF:
         pyautogui.press('right')
         time.sleep(self.page_interval)
     
+    def ask_on_duplicate_detection(self, current_page):
+        """同じページ検知時の確認"""
+        print("\n" + "=" * 60)
+        print("⚠️  同じページが連続して検出されました")
+        print("=" * 60)
+        print("これは以下のいずれかの可能性があります：")
+        print("  1. 実際に最終ページに到達した")
+        print("  2. 他の画面を触ってページめくりが止まった")
+        print("  3. Kindleの読み込みが遅れている")
+        print("\n現在のページ数:", current_page - 1)
+        print("\n選択してください：")
+        print("  [y] このままPDF作成を続行")
+        print("  [r] キャプチャを再開（数秒待機後、現在のページから続行）")
+        print("  [n] 中止してPDF作成の確認へ")
+        
+        while True:
+            response = input("\n選択 (y/r/n): ").strip().lower()
+            if response in ['y', 'yes', 'はい']:
+                return 'continue'
+            elif response in ['r', 'resume', '再開']:
+                return 'resume'
+            elif response in ['n', 'no', 'いいえ', '中止']:
+                return 'stop'
+            else:
+                print("'y'（続行）、'r'（再開）、または 'n'（中止）で回答してください。")
+    
     def capture_pages(self):
         """ページをキャプチャするメインループ"""
         print(f"\n{self.wait_time}秒後に開始します。Kindleアプリを表示してください...")
@@ -147,30 +173,71 @@ class Kindle2PDF:
             print("📖 最終ページ自動検知: 有効")
         print("中断する場合は Ctrl+C を押してください\n")
         
-        for page in range(1, self.pages + 1):
+        completed = False
+        page = 1
+        
+        while page <= self.pages:
             if self.interrupted:
-                print(f"\n{page - 1}ページまでキャプチャしました。")
+                print(f"\n⚠️  {page - 1}ページまでキャプチャしました。")
                 break
             
             # スクリーンショットを撮影
             screenshot_path = self.take_screenshot(page)
             
-            # 最終ページ検知（2回連続で同じページが検出されたら終了）
+            # 最終ページ検知（2回連続で同じページが検出されたら確認）
             if self.is_duplicate_page(screenshot_path):
                 if self.duplicate_count >= 2:
-                    print(f"\n📕 最終ページを検出しました！")
-                    print(f"実際のページ数: {page - 1}ページ")
-                    # 最後の重複画像を削除
-                    if screenshot_path.exists():
-                        screenshot_path.unlink()
-                    self.screenshots.pop()
-                    break
+                    print(f"\n📕 同じページが {self.duplicate_count} 回連続で検出されました")
+                    
+                    # ユーザーに確認
+                    choice = self.ask_on_duplicate_detection(page)
+                    
+                    if choice == 'continue':
+                        # このまま終了してPDF作成
+                        print("\nPDF作成を続行します...")
+                        # 最後の重複画像を削除
+                        if screenshot_path.exists():
+                            screenshot_path.unlink()
+                        self.screenshots.pop()
+                        print(f"実際のページ数: {page - 1}ページ")
+                        completed = True
+                        break
+                    elif choice == 'resume':
+                        # 再開：重複カウントをリセットして続行
+                        print("\n⏸️  5秒待機します。Kindleウィンドウを確認してください...")
+                        time.sleep(5)
+                        self.duplicate_count = 0
+                        self.last_screenshot_hash = None
+                        # 重複画像を削除
+                        if screenshot_path.exists():
+                            screenshot_path.unlink()
+                        self.screenshots.pop()
+                        print("\n再開します...\n")
+                        # ウィンドウを再度アクティブ化
+                        self.find_kindle_window()
+                        continue  # 同じページ番号でもう一度
+                    else:  # 'stop'
+                        # 中止
+                        print("\nキャプチャを中止します...")
+                        # 最後の重複画像を削除
+                        if screenshot_path.exists():
+                            screenshot_path.unlink()
+                        self.screenshots.pop()
+                        break
             
-            # 最後のページでなければ次のページへ
+            # 次のページへ
             if page < self.pages:
                 self.next_page()
+            
+            page += 1
+        else:
+            # whileループが正常に終了（breakしなかった）
+            completed = True
         
-        print("\nキャプチャが完了しました。")
+        if completed:
+            print("\nキャプチャが完了しました。")
+        
+        return completed
     
     def create_pdf(self):
         """キャプチャした画像からPDFを作成"""
@@ -222,25 +289,80 @@ class Kindle2PDF:
         except Exception as e:
             print(f"警告: 一時ディレクトリの削除に失敗しました: {e}")
     
+    def cleanup_with_confirmation(self):
+        """確認付きクリーンアップ"""
+        if self.screenshots and self.temp_dir.exists():
+            # 一時ファイルが残っている場合は削除するか確認
+            remaining_files = list(self.temp_dir.glob("*.png"))
+            if remaining_files:
+                print(f"\n一時フォルダに {len(remaining_files)} 個のスクリーンショットが残っています。")
+                while True:
+                    response = input("これらを削除しますか？ (y/n): ").strip().lower()
+                    if response in ['y', 'yes', 'はい']:
+                        self.cleanup()
+                        break
+                    elif response in ['n', 'no', 'いいえ']:
+                        print(f"スクリーンショットは {self.temp_dir} に保存されています。")
+                        break
+                    else:
+                        print("'y' または 'n' で回答してください。")
+            else:
+                self.cleanup()
+        else:
+            self.cleanup()
+    
+    def ask_create_pdf(self):
+        """PDF作成するかどうかをユーザーに確認"""
+        if not self.screenshots:
+            return False
+        
+        print(f"\n現在 {len(self.screenshots)} ページ分のスクリーンショットがあります。")
+        while True:
+            response = input("これらの画像からPDFを作成しますか？ (y/n): ").strip().lower()
+            if response in ['y', 'yes', 'はい']:
+                return True
+            elif response in ['n', 'no', 'いいえ']:
+                print("PDF作成をスキップします。")
+                return False
+            else:
+                print("'y' または 'n' で回答してください。")
+    
     def run(self):
         """メイン実行関数"""
         try:
             # ページをキャプチャ
-            self.capture_pages()
+            completed = self.capture_pages()
             
             # PDFを作成
             if self.screenshots:
-                self.create_pdf()
+                should_create_pdf = True
+                
+                # 中断された場合は確認を求める
+                if not completed:
+                    print("\n" + "=" * 60)
+                    print("⚠️  キャプチャが途中で中断されました")
+                    print("=" * 60)
+                    should_create_pdf = self.ask_create_pdf()
+                
+                if should_create_pdf:
+                    self.create_pdf()
+                else:
+                    print("\nPDF作成をキャンセルしました。")
+                    print("スクリーンショットは一時フォルダに保存されています。")
             
         except KeyboardInterrupt:
             print("\n\nキーボード割り込みを受信しました。")
+            # 中断時もPDF作成の確認を行う
+            if self.screenshots:
+                if self.ask_create_pdf():
+                    self.create_pdf()
         except Exception as e:
             print(f"\nエラーが発生しました: {e}")
             import traceback
             traceback.print_exc()
         finally:
-            # クリーンアップ
-            self.cleanup()
+            # クリーンアップは最後に実行するか確認
+            self.cleanup_with_confirmation()
 
 
 def main():
@@ -252,6 +374,7 @@ def main():
   python kindle2pdf.py -p 100 -o my_book.pdf
   python kindle2pdf.py -p 50 -o chapter1.pdf -w 5 -i 2.0
   python kindle2pdf.py -p 500 -o book.pdf -a -i 0.8    # 最終ページ自動検知、高速
+  python kindle2pdf.py -p 200 -o book.pdf -d "D:\\Books"  # 出力先を変更
 
 注意:
   - 実行前にKindle for PCで書籍を開いておいてください
@@ -273,6 +396,13 @@ def main():
         type=str,
         default=None,
         help='出力PDFファイル名（デフォルト: kindle_YYYYMMDD_HHMMSS.pdf）'
+    )
+    
+    parser.add_argument(
+        '-d', '--output-dir',
+        type=str,
+        default=r"C:\Users\Scent\Documents\その他\Mybooks",
+        help='出力ディレクトリ（デフォルト: C:\\Users\\Scent\\Documents\\その他\\Mybooks）'
     )
     
     parser.add_argument(
@@ -304,16 +434,29 @@ def main():
     
     args = parser.parse_args()
     
+    # 出力ディレクトリの確認と作成
+    output_dir = Path(args.output_dir)
+    if not output_dir.exists():
+        try:
+            output_dir.mkdir(parents=True, exist_ok=True)
+            print(f"出力ディレクトリを作成しました: {output_dir}")
+        except Exception as e:
+            print(f"エラー: 出力ディレクトリの作成に失敗しました: {e}")
+            sys.exit(1)
+    
     # 出力ファイル名の設定
     if args.output is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        output_file = f"kindle_{timestamp}.pdf"
+        output_filename = f"kindle_{timestamp}.pdf"
     else:
-        output_file = args.output
+        output_filename = args.output
     
     # 拡張子チェック
-    if not output_file.lower().endswith('.pdf'):
-        output_file += '.pdf'
+    if not output_filename.lower().endswith('.pdf'):
+        output_filename += '.pdf'
+    
+    # 完全なパスを作成
+    output_file = str(output_dir / output_filename)
     
     print("=" * 60)
     print("Kindle2PDF - 自動スクリーンショットツール")
