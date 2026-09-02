@@ -1,6 +1,6 @@
 # Kindle2PDF - 自動スクリーンショットツール
 
-Kindle for PCで開いている書籍を自動的にスクリーンショット撮影し、PDF化するPythonツールです。
+Kindle for PCで開いている書籍を自動的にスクリーンショット撮影し、PDF化するWindows用ツールです。Pythonから実行できるCLI版と、ダブルクリックで使えるGUI版を含みます。
 
 ## 特徴
 
@@ -16,7 +16,7 @@ Kindle for PCで開いている書籍を自動的にスクリーンショット�
 ## 必要要件
 
 - **OS**: Windows 10/11
-- **Python**: 3.10以上
+- **Python**: 3.10以上（ソース実行・exe作成時。配布先でexeを使うだけなら不要）
 - **アプリケーション**: Kindle for PC
 
 ## セットアップ
@@ -34,6 +34,44 @@ conda activate kindle2pdf
 ```bash
 pip install -r requirements.txt
 ```
+
+## GUI版の使い方
+
+Python環境がある開発用PCでは、次のコマンドでGUIを起動できます。
+
+```bash
+python kindle2pdf_gui.py
+```
+
+画面でページ数、PDFの保存先、待機時間、ページ送り間隔を指定し、「撮影を開始」を押します。漫画など、右矢印キーでは次のページへ進まない本では「ページ送りを逆にする（左矢印キーで進む）」を選んでください。開始前にKindle for PCで本を開き、最初のページを表示してください。実行中はマウスやキーボードを操作しないでください。
+
+## Pythonなしで使えるexeの作成と配布
+
+配布先のPCにPythonをインストールさせたくない場合は、作成者側のWindows PCでNuitka版を作成します。
+
+```powershell
+.\build_nuitka.ps1
+```
+
+ビルド結果は `release_nuitka\Kindle2PDF.exe` です。この1ファイル版にはPython本体と必要なDLLが含まれるため、配布先でPythonのインストールやDLLのコピーは必要ありません。
+
+Avastなどが以前のファイルを使用中で上書きできない場合は、別の出力先を指定します。
+
+```powershell
+.\build_nuitka.ps1 -OutputDir release_nuitka_new
+```
+
+配布用ZIPは次のコマンドで作成できます。
+
+```powershell
+.\make_distribution.ps1
+```
+
+作成された `Kindle2PDF_distribution.zip` を渡し、受け取った側には「すべて展開」してから `Kindle2PDF.exe` を起動してもらいます。
+
+`dist\Kindle2PDF\Kindle2PDF.exe` は旧PyInstallerのフォルダ版です。これは `_internal` フォルダ全体とセットで必要であり、exeだけを取り出して配布すると `python312.dll` エラーになります。配布には `release_nuitka\Kindle2PDF.exe` または上記ZIPだけを使ってください。
+
+配布先にもKindle for PCは必要です。このツールにKindleアプリや書籍データは含まれません。
 
 ## 使用方法
 
@@ -60,7 +98,10 @@ python kindle2pdf.py -p 200 -o book.pdf -d "D:\\Books" -a -i 0.8
 
 # 出力ファイル名を指定しない場合（自動生成）
 python kindle2pdf.py -p 200 -a
-# → C:\Users\Scent\Documents\その他\Mybooks\kindle_20251224_153045.pdf
+# → ユーザーのDocuments\Kindle2PDF\kindle_20251224_153045.pdf
+
+# 漫画など、左矢印キーで次のページへ進む本
+python kindle2pdf.py -p 200 -o manga.pdf --reverse-page-turn
 ```
 
 ### オプション
@@ -69,11 +110,13 @@ python kindle2pdf.py -p 200 -a
 |-----------|------|-----------|------|
 | `-p`, `--pages` | キャプチャするページ数（最大値） | - | ✓ |
 | `-o`, `--output` | 出力PDFファイル名 | kindle_YYYYMMDD_HHMMSS.pdf | - |
-| `-d`, `--output-dir` | 出力ディレクトリ | C:\Users\Scent\Documents\その他\Mybooks | - |
+| `-d`, `--output-dir` | 出力ディレクトリ | ユーザーのDocuments\Kindle2PDF | - |
 | `-a`, `--auto-detect` | 最終ページを自動検知 | False | - |
 | `-w`, `--wait` | 開始前の待機時間（秒） | 3 | - |
-| `-i`, `--interval` | ページめくりの間隔（秒） | 1.5（推奨: 0.5-2.0） | - |
+| `-i`, `--interval` | ページめくりの間隔（秒） | 1.0（推奨: 0.5-2.0） | - |
 | `-t`, `--threshold` | 最終ページ判定の類似度閾値 | 0.98 | - |
+| `--reverse-page-turn` | 左矢印キーで次のページへ進む | False | - |
+| `--keep-screenshots` | 一時スクリーンショットを削除せず保持 | False | - |
 
 ## 実行手順
 
@@ -180,8 +223,8 @@ python kindle2pdf.py -p 100 -o book.pdf -i 1.0
 |------|------|--------|------|
 | 0.5秒 | 超高速 | 高 | ページ読み込みが追いつかない可能性 |
 | 0.8秒 | 高速 | 中 | **推奨バランス設定** |
-| 1.0秒 | 標準 | 低 | 安定動作 |
-| 1.5秒 | 安全 | 極低 | デフォルト、確実 |
+| 1.0秒 | 標準 | 低 | デフォルト、安定動作 |
+| 1.5秒 | 安全 | 極低 | より確実 |
 
 ## 技術詳細
 
@@ -204,7 +247,7 @@ python kindle2pdf.py -p 100 -o book.pdf -i 1.0
 4. ページごとのループ:
    - スクリーンショット撮影
    - 一時フォルダに保存
-   - 右矢印キーでページめくり
+   - 選択した方向の矢印キーでページめくり
    ↓
 5. 全画像をPDFに結合
    ↓
@@ -252,11 +295,26 @@ python kindle2pdf.py -p 100 -o book.pdf -i 1.0
 
 ## バージョン情報
 
-- **Version**: 2.0.0
-- **Last Updated**: 2025-12-24
+- **Version**: 2.1.1
+- **Last Updated**: 2026-08-15
 - **Author**: Python Senior Engineer
 
 ### 更新履歴
+
+#### v2.1.1 (2026-08-11)
+- 🪟 GUI自身をKindleウィンドウと誤認しないよう修正
+- ⌨️ 新しいKindleアプリでページ送りキーが正しいウィンドウに届くよう改善
+
+#### v2.1.2 (2026-08-15)
+- 📦 Python本体を内蔵したNuitka 1ファイル版の配布手順を追加
+- 🧰 旧PyInstaller版をexe単体で配布してDLLエラーになる問題を明記
+
+#### v2.1.0 (2026-08-09)
+- 🖥️ 初心者向けGUIを追加
+- 📦 PyInstallerによるPython不要のexeビルドを追加
+- 🗂️ ユーザーごとの保存先と安全な一時フォルダに変更
+- 🪟 Kindleウィンドウの表示領域だけを撮影するよう改善
+- 🖥️ Windowsの表示倍率に対応
 
 #### v2.0.0 (2025-12-24)
 - ✨ 最終ページ自動検知機能を追加（`-a`オプション）
@@ -274,9 +332,9 @@ python kindle2pdf.py -p 100 -o book.pdf -i 1.0
 
 問題が発生した場合は、以下を確認してください：
 
-1. Python 3.10以上がインストールされているか
-2. すべての依存パッケージがインストールされているか
-3. Kindle for PCが起動し、書籍が開かれているか
+1. 配布版は `release_nuitka\Kindle2PDF.exe` または配布ZIPのものか
+2. Kindle for PCが起動し、書籍が開かれているか
+3. ウイルス対策ソフトがexeや一時ファイルを隔離していないか
 4. 管理者権限で実行する必要がある場合があります
 
 ---

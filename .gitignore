@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+.venv*/
+build/
+dist/
+*.spec
+temp_screenshots/
+release*/
+build_*/
+nuitka-crash-report.xml
+distribution_staging/
+*.zip
